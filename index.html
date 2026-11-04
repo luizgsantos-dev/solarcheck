@@ -1,0 +1,756 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>SolarCheck</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Layout: uma coluna guiada pelo arco do sol (etapas) e, no fim, um painel de resultados em forma de fatura. */
+:root {
+  --bg: #F3F6F4; --surface: #FFFFFF; --sunk: #E7EDE9; --fg: #14302E; --muted: #526764; --line: #CBD6D1;
+  --sun: #F5B301; --on-sun: #1D1A05; --brand: #0B5D54; --on-brand: #FFFFFF;
+  --neg: #B4471F; --pos: #008573;
+  --err: #A82A17; --err-bg: #FBE9E5; --warn: #7A5300; --warn-bg: #FBF0D2; --ok: #0B6B45; --ok-bg: #DDF3E7;
+  --panel: #17365B; --panel-line: #4A6A90; --cloud: #D3DCD9; --cloud-line: #AFBEBA;
+  --display: "Bricolage Grotesque", "Trebuchet MS", sans-serif;
+  --body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #0F1D1C; --surface: #172A28; --sunk: #213735; --fg: #E8F1EE; --muted: #A5B9B5; --line: #35504C;
+  --sun: #F7C233; --on-sun: #1D1A05; --brand: #5FD0BF; --on-brand: #06211E;
+  --neg: #DB6F44; --pos: #16A38D;
+  --err: #FFA899; --err-bg: #40201A; --warn: #F5CF75; --warn-bg: #3A2F12; --ok: #84DFB2; --ok-bg: #16392A;
+  --panel: #213F66; --panel-line: #6C8DB5; --cloud: #3A4F4C; --cloud-line: #5C7773;
+  color-scheme: dark;
+} }
+:root[data-theme="dark"] {
+  --bg: #0F1D1C; --surface: #172A28; --sunk: #213735; --fg: #E8F1EE; --muted: #A5B9B5; --line: #35504C;
+  --sun: #F7C233; --on-sun: #1D1A05; --brand: #5FD0BF; --on-brand: #06211E;
+  --neg: #DB6F44; --pos: #16A38D;
+  --err: #FFA899; --err-bg: #40201A; --warn: #F5CF75; --warn-bg: #3A2F12; --ok: #84DFB2; --ok-bg: #16392A;
+  --panel: #213F66; --panel-line: #6C8DB5; --cloud: #3A4F4C; --cloud-line: #5C7773;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 400 16px/1.5 var(--body); }
+.wrap { max-width: 980px; margin: 0 auto; padding-block: 20px 48px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: grid; gap: 24px; }
+.brand { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.brand b { font: 700 22px/1.1 var(--display); }
+.brand span { color: var(--muted); font-size: 14px; }
+h1, h2, h3 { font-family: var(--display); margin: 0; text-wrap: balance; }
+h1 { font-size: clamp(30px, 6vw, 46px); line-height: 1.05; font-weight: 700; outline: none; }
+h2 { font-size: 22px; line-height: 1.2; font-weight: 700; }
+h3 { font-size: 17px; line-height: 1.25; font-weight: 700; }
+p { margin: 0; }
+.lead { color: var(--muted); max-width: 60ch; }
+
+/* Arco do sol */
+.path { display: grid; gap: 2px; }
+.path svg { display: block; width: 100%; height: auto; overflow: visible; }
+.path .arc { fill: none; stroke: var(--line); stroke-width: 2; stroke-dasharray: 2 7; stroke-linecap: round; }
+.path .ground { stroke: var(--line); stroke-width: 2; }
+.path .stop { fill: var(--bg); stroke: var(--muted); stroke-width: 2; }
+.path .ray { stroke: var(--sun); stroke-width: 3; stroke-linecap: round; }
+.path .core { fill: var(--sun); }
+#sun { transition: transform .7s cubic-bezier(.3,.7,.3,1); }
+/* A figura muda com as etapas: só a nuvem na 1, o sol saindo dela na 2 e só o sol no resultado. */
+.sunbody, .cloud { transition: transform .7s cubic-bezier(.3,.7,.3,1), opacity .5s ease; }
+.cloud { fill: var(--cloud); stroke: var(--cloud-line); stroke-width: 1.2; stroke-linejoin: round; }
+[data-step="1"] .sunbody { opacity: 0; transform: translate(4px, 3px) scale(.7); }
+[data-step="1"] .cloud { transform: scale(1.15); }
+[data-step="2"] .sunbody { transform: translate(-8px, -8px); }
+[data-step="2"] .cloud { transform: translate(8px, 8px); }
+[data-step="3"] .cloud { opacity: 0; transform: translate(26px, 8px) scale(.7); }
+.path ol { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); text-align: center; font-size: 14px; color: var(--muted); }
+.path li[aria-current="step"] { color: var(--fg); font-weight: 600; }
+
+/* Formulário */
+.step { display: grid; gap: 20px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 20px; display: grid; gap: 16px; min-width: 0; }
+.form { max-width: 620px; width: 100%; }
+.field { display: grid; gap: 6px; min-width: 0; }
+label, .legend { font-weight: 600; font-size: 15px; }
+.hint { color: var(--muted); font-size: 14px; }
+input[type=text], input[type=number], input:not([type]), select {
+  width: 100%; min-height: 46px; padding: 10px 12px; font: 400 17px/1.3 var(--body); color: var(--fg);
+  background: var(--bg); border: 1px solid var(--muted); border-radius: 6px; }
+#cep, #consumo { font-family: var(--mono); font-size: 20px; letter-spacing: .02em; }
+input[aria-invalid="true"] { border-color: var(--err); border-width: 2px; }
+:focus-visible { outline: 3px solid var(--brand); outline-offset: 2px; }
+.row { display: grid; grid-template-columns: 1fr 96px; gap: 12px; }
+.withunit { position: relative; }
+.withunit input { padding-right: 58px; }
+.withunit span { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); color: var(--muted); font-family: var(--mono); font-size: 14px; }
+.actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+button { font: 600 16px/1.2 var(--body); min-height: 46px; padding: 10px 18px; border-radius: 6px; cursor: pointer; border: 1px solid transparent; }
+.primary { background: var(--sun); color: var(--on-sun); }
+.primary:hover { filter: brightness(1.06); }
+.primary[disabled] { opacity: .65; cursor: progress; }
+.secondary { background: transparent; color: var(--fg); border-color: var(--muted); }
+.secondary:hover { background: var(--sunk); }
+.link { background: none; border: 0; padding: 4px 0; min-height: 32px; color: var(--brand); text-decoration: underline; text-underline-offset: 3px; font-weight: 500; text-align: left; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 13px; color: var(--muted); }
+.chip { min-height: 32px; padding: 4px 10px; font: 400 13px/1.2 var(--mono); background: var(--sunk); color: var(--fg); border-radius: 16px; border: 0; }
+.chip:hover { outline: 1px solid var(--muted); }
+.msg { padding: 10px 12px; border-radius: 6px; font-size: 15px; display: flex; gap: 8px; align-items: flex-start; }
+.msg.err { color: var(--err); background: var(--err-bg); font-weight: 500; }
+.msg.info { color: var(--fg); background: var(--sunk); }
+.confirm { background: var(--sunk); border-radius: 6px; padding: 12px 14px; display: grid; gap: 2px; }
+.confirm small { color: var(--muted); font-size: 13px; }
+.confirm strong { font-weight: 600; }
+.opts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; border: 0; padding: 0; margin: 0; }
+.opts legend { padding: 0; margin-bottom: 6px; font-weight: 600; font-size: 15px; }
+.opt { display: grid; gap: 0; padding: 10px; border: 1px solid var(--muted); border-radius: 6px; cursor: pointer; font-weight: 500; font-size: 15px; min-width: 0; }
+.opt small { color: var(--muted); font: 400 12px/1.3 var(--mono); }
+.opt:has(input:checked) { border: 2px solid var(--brand); padding: 9px; background: var(--sunk); }
+.opt:has(input:focus-visible) { outline: 3px solid var(--brand); outline-offset: 2px; }
+.opt input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.addr-line { font-size: 14px; color: var(--muted); }
+.addr-line b { color: var(--fg); font-weight: 500; }
+
+/* Resultado */
+.verdict { display: grid; gap: 10px; }
+.pill { justify-self: start; display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 14px; font-size: 14px; font-weight: 600; }
+.pill.good { background: var(--ok-bg); color: var(--ok); }
+.pill.warn { background: var(--warn-bg); color: var(--warn); }
+.pill.bad { background: var(--err-bg); color: var(--err); }
+.num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.figures { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.fig { background: var(--surface); padding: 14px 16px; display: grid; gap: 2px; align-content: start; min-width: 0; }
+.fig small { color: var(--muted); font-size: 13px; }
+.fig strong { font: 500 clamp(21px, 3vw, 26px)/1.2 var(--mono); font-variant-numeric: tabular-nums; }
+.fig span { color: var(--muted); font-size: 13px; }
+.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 20px; }
+.bill { display: grid; gap: 14px; }
+.billrow { display: grid; gap: 4px; }
+.billhead { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; }
+.billhead b { font: 500 19px/1.2 var(--mono); }
+.track { height: 12px; background: var(--sunk); border-radius: 3px; }
+.track i { display: block; height: 100%; border-radius: 3px; min-width: 3px; }
+.dash { border-top: 1px dashed var(--muted); padding-top: 10px; display: flex; justify-content: space-between; gap: 10px; align-items: baseline; font-weight: 600; flex-wrap: wrap; }
+.dash b { font: 500 19px/1.2 var(--mono); }
+.modules { display: flex; flex-wrap: wrap; gap: 4px; }
+.module { width: 26px; height: 40px; border-radius: 2px; background-color: var(--panel); border: 1px solid var(--panel-line);
+  background-image: linear-gradient(var(--panel-line) 1px, transparent 1px), linear-gradient(90deg, var(--panel-line) 1px, transparent 1px); background-size: 100% 25%, 50% 100%; }
+.chartbox { position: relative; min-width: 0; }
+#chart svg { display: block; width: 100%; }
+.legend-row { display: flex; flex-wrap: wrap; gap: 14px; font-size: 13px; color: var(--muted); }
+.legend-row i { display: inline-block; width: 12px; height: 12px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
+#tip { position: absolute; pointer-events: none; background: var(--fg); color: var(--bg); padding: 6px 10px; border-radius: 5px; font-size: 13px; line-height: 1.35; white-space: nowrap; z-index: 2; }
+details summary { cursor: pointer; font-weight: 500; min-height: 32px; }
+.tablebox { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 14px; }
+th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { color: var(--muted); font-weight: 500; font-size: 13px; }
+td.r, th.r { text-align: right; font-family: var(--mono); font-variant-numeric: tabular-nums; }
+dl.pre { margin: 0; display: grid; grid-template-columns: minmax(0, 200px) minmax(0, 1fr); gap: 8px 16px; font-size: 14px; }
+dl.pre dt { color: var(--muted); }
+dl.pre dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.flag { font-size: 14px; color: var(--warn); background: var(--warn-bg); padding: 10px 12px; border-radius: 6px; }
+.co2 { display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap; }
+.co2 b { font: 500 26px/1.2 var(--mono); }
+
+/* Painel de avaliação */
+.eval { border-top: 1px solid var(--line); padding-top: 14px; font-size: 14px; }
+.eval > summary { color: var(--muted); }
+.eval-body { display: grid; gap: 14px; padding-top: 10px; }
+.eval select { font-size: 15px; min-height: 40px; max-width: 340px; }
+.check { display: flex; gap: 8px; font-weight: 400; align-items: center; min-height: 28px; }
+.check input { width: 18px; height: 18px; flex: none; }
+.banner { padding: 10px 12px; background: var(--warn-bg); color: var(--warn); border-radius: 6px; font-size: 14px; }
+
+@media (min-width: 760px) { .figures { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@media (max-width: 520px) {
+  .fig { padding: 12px; }
+  .opts { grid-template-columns: 1fr; }
+  .row { grid-template-columns: 1fr 82px; }
+  dl.pre { grid-template-columns: 1fr; gap: 2px; }
+  dl.pre dd { margin-bottom: 8px; }
+  .card { padding: 16px; }
+  .actions button:not(.link) { flex: 1 1 100%; }
+}
+@media (prefers-reduced-motion: reduce) { #sun, .sunbody, .cloud { transition: none; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="brand"><b>SolarCheck</b><span>Simulador de viabilidade solar por endereço</span></header>
+  <div id="banner" class="banner" role="status" hidden></div>
+
+  <nav class="path" aria-label="Etapas da simulação">
+    <svg id="sky" data-step="1" viewBox="0 0 600 84" aria-hidden="true">
+      <path class="arc" d="M100 70 Q300 -30 500 70"/>
+      <line class="ground" x1="0" y1="70" x2="600" y2="70"/>
+      <circle class="stop" cx="100" cy="70" r="4"/><circle class="stop" cx="300" cy="20" r="4"/><circle class="stop" cx="500" cy="70" r="4"/>
+      <g id="sun">
+        <g class="sunbody">
+          <g class="rays"></g>
+          <circle class="core" r="11"/>
+        </g>
+        <path class="cloud" d="M-22 8a9 9 0 0 1 1-17a13 13 0 0 1 24-5a10 10 0 0 1 14 6a8 8 0 0 1 3 16z"/>
+      </g>
+    </svg>
+    <ol>
+      <li data-s="1">1. Localização</li>
+      <li data-s="2">2. Consumo</li>
+      <li data-s="3">Resultado</li>
+    </ol>
+  </nav>
+
+  <main>
+    <!-- ETAPA 1 -->
+    <section id="step1" class="step">
+      <div style="display:grid;gap:8px">
+        <h1 tabindex="-1">Energia solar vale a pena na sua casa?</h1>
+        <p class="lead">Informe onde fica o imóvel e quanto você consome. Em menos de um minuto você vê o tamanho do sistema, o custo estimado e em quanto tempo o investimento se paga.</p>
+      </div>
+      <form id="f1" class="card form" novalidate>
+        <div id="cepBox" class="field">
+          <label for="cep">CEP do imóvel</label>
+          <input id="cep" inputmode="numeric" autocomplete="postal-code" placeholder="00000-000" maxlength="9" aria-describedby="err1">
+          <div class="chips"><span>Exemplos:</span>
+            <button type="button" class="chip" data-cep="78060-900">78060-900 Cuiabá</button>
+            <button type="button" class="chip" data-cep="01310-100">01310-100 São Paulo</button>
+            <button type="button" class="chip" data-cep="00000-000">00000-000 inválido</button>
+          </div>
+        </div>
+        <div id="manualBox" class="field" style="gap:12px" hidden>
+          <div class="field"><label for="logradouro">Logradouro</label><input id="logradouro" autocomplete="street-address" placeholder="Avenida, rua, travessa…"></div>
+          <div class="row">
+            <div class="field"><label for="cidade">Cidade</label><input id="cidade" autocomplete="address-level2"></div>
+            <div class="field"><label for="uf">Estado</label><select id="uf"></select></div>
+          </div>
+          <div class="chips"><span>Exemplo:</span>
+            <button type="button" class="chip" id="exManual">Av. Fernando Corrêa da Costa, Cuiabá, MT</button>
+          </div>
+        </div>
+        <div id="confirmBox" class="confirm" hidden>
+          <small>Este é o endereço do imóvel?</small>
+          <strong id="confirmAddr"></strong>
+        </div>
+        <div id="err1" class="msg err" role="alert" hidden></div>
+        <div class="actions">
+          <button class="primary" id="go1" type="submit">Continuar</button>
+          <button class="link" id="toggleManual" type="button">Não sei o CEP</button>
+        </div>
+      </form>
+    </section>
+
+    <!-- ETAPA 2 -->
+    <section id="step2" class="step" hidden>
+      <div style="display:grid;gap:8px">
+        <h1 tabindex="-1">Quanto você consome por mês?</h1>
+        <p class="addr-line">Imóvel: <b id="addrShort"></b> <span class="num" id="coords"></span> <span id="approx"></span></p>
+      </div>
+      <form id="f2" class="card form" novalidate>
+        <div class="field">
+          <label for="consumo">Consumo mensal de energia</label>
+          <div class="withunit"><input id="consumo" type="number" inputmode="decimal" step="any" placeholder="400" aria-describedby="consumoHint err2"><span>kWh</span></div>
+          <small id="consumoHint" class="hint">Aparece na conta de luz, geralmente como “Consumo kWh”. Use a média dos últimos meses.</small>
+        </div>
+        <fieldset class="opts">
+          <legend>Padrão elétrico do imóvel</legend>
+          <label class="opt"><input type="radio" name="padrao" value="30" checked>Monofásico<small>taxa mín. 30 kWh</small></label>
+          <label class="opt"><input type="radio" name="padrao" value="50">Bifásico<small>taxa mín. 50 kWh</small></label>
+          <label class="opt"><input type="radio" name="padrao" value="100">Trifásico<small>taxa mín. 100 kWh</small></label>
+        </fieldset>
+        <div class="field">
+          <label for="dist">Distribuidora de energia <span class="hint">(opcional)</span></label>
+          <select id="dist"></select>
+          <small class="hint">Se você não informar, usamos a tarifa de referência do estado do imóvel.</small>
+        </div>
+        <div id="err2" class="msg err" role="alert" hidden></div>
+        <div id="load2" class="msg info" role="status" hidden></div>
+        <div class="actions">
+          <button class="primary" id="go2" type="submit">Calcular viabilidade</button>
+          <button class="secondary" id="back2" type="button">Voltar</button>
+        </div>
+      </form>
+    </section>
+
+    <!-- ETAPA 3 -->
+    <section id="step3" class="step" hidden>
+      <div class="verdict">
+        <span id="pill" class="pill"></span>
+        <h1 tabindex="-1" id="headline"></h1>
+        <p class="lead" id="sub"></p>
+      </div>
+
+      <div class="figures" id="figures"></div>
+
+      <div class="grid2">
+        <section class="card" aria-labelledby="hBill">
+          <h2 id="hBill">Sua conta de luz</h2>
+          <div class="bill" id="bill"></div>
+        </section>
+        <section class="card" aria-labelledby="hSys">
+          <h2 id="hSys">O sistema para o seu consumo</h2>
+          <p id="sysText"></p>
+          <div class="modules" id="modules" aria-hidden="true"></div>
+          <div class="co2"><b id="co2"></b><span class="hint">de CO₂ evitados por ano</span></div>
+        </section>
+      </div>
+
+      <section class="card" aria-labelledby="hCash">
+        <div style="display:grid;gap:4px">
+          <h2 id="hCash">Fluxo de caixa acumulado</h2>
+          <p class="hint" id="cashSub"></p>
+        </div>
+        <div class="legend-row">
+          <span><i style="background:var(--neg)"></i>Investimento ainda não recuperado</span>
+          <span><i style="background:var(--pos)"></i>Lucro acumulado</span>
+        </div>
+        <div class="chartbox"><div id="chart"></div><div id="tip" hidden></div></div>
+        <details><summary>Ver os valores em tabela</summary><div class="tablebox"><table id="cashTable"></table></div></details>
+      </section>
+
+      <section class="card" aria-labelledby="hPre">
+        <h2 id="hPre">Como calculamos</h2>
+        <dl class="pre" id="premissas"></dl>
+        <p class="flag">Esta é uma estimativa inicial, não um orçamento. Peça uma proposta a um instalador antes de contratar.</p>
+      </section>
+
+      <div class="actions">
+        <button class="primary" id="adjust" type="button">Ajustar consumo</button>
+        <button class="secondary" id="restart" type="button">Nova simulação</button>
+      </div>
+    </section>
+  </main>
+
+  <details class="eval" id="eval">
+    <summary>Painel de avaliação do protótipo</summary>
+    <div class="eval-body">
+      <div class="field">
+        <label for="modo">Fonte de dados</label>
+        <select id="modo">
+          <option value="real">APIs reais (ViaCEP, Nominatim, NASA POWER)</option>
+          <option value="offline">Dados de exemplo salvos (sem internet)</option>
+        </select>
+        <small class="hint">No modo de exemplo, Cuiabá usa 5,5 kWh/m²/dia, o valor de referência das histórias. Os demais vêm de consultas reais salvas.</small>
+      </div>
+      <div>
+        <label class="check"><input type="checkbox" id="failGeo"> Simular falha do serviço de geocodificação</label>
+        <label class="check"><input type="checkbox" id="failMet"> Simular falha do serviço meteorológico</label>
+      </div>
+      <div class="tablebox">
+        <table>
+          <thead><tr><th>Prioridade</th><th>Requisito</th><th>Onde demonstrar</th></tr></thead>
+          <tbody>
+            <tr><td>Alta</td><td>RF01</td><td>Etapa 1: CEP válido, inválido e “Não sei o CEP”</td></tr>
+            <tr><td>Alta</td><td>RF02</td><td>Etapa 2 mostra latitude e longitude. Marque a falha acima para ver o erro</td></tr>
+            <tr><td>Alta</td><td>RF03</td><td>Etapa 2: teste 400 e -50</td></tr>
+            <tr><td>Alta</td><td>RF04</td><td>“Como calculamos” mostra a fonte. Marque a falha acima para ver o erro</td></tr>
+            <tr><td>Alta</td><td>RF05, RN01</td><td>Resultado: kWp e módulos, com 78% de desempenho. Compare 400 e 800 kWh em “Ajustar consumo”</td></tr>
+            <tr><td>Alta</td><td>RF06, RN02</td><td>Resultado: custo total e R$/kWp. Compare 400 e 1.600 kWh em “Ajustar consumo”</td></tr>
+            <tr><td>Alta</td><td>RF07, RN04</td><td>Resultado: economia mensal e payback</td></tr>
+            <tr><td>Alta</td><td>RNF03</td><td>ViaCEP, Nominatim e NASA POWER: abertos, gratuitos e sem credenciais</td></tr>
+            <tr><td>Média</td><td>RN03</td><td>Resultado: a conta mantém a taxa mínima. Dependência do RF07</td></tr>
+            <tr><td>Média</td><td>RN05</td><td>Etapa 2: com e sem distribuidora (São Paulo tem tarifas diferentes). Dependência do RF07</td></tr>
+            <tr><td>Média</td><td>RF08</td><td>Resultado: kg de CO₂ por ano</td></tr>
+            <tr><td>Média</td><td>RF09, RNF01</td><td>Resultado: conta antes e depois e gráfico. Formulário em 2 etapas. Teste no celular</td></tr>
+            <tr><td>Média</td><td>RNF02</td><td>“Como calculamos” mostra o tempo da consulta de irradiação. Cada consulta é interrompida em 5 s</td></tr>
+            <tr><td>Baixa</td><td>RNF04</td><td>Resultado: “Como calculamos”</td></tr>
+            <tr><td>Baixa</td><td>RF10</td><td>Fora deste MVP</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </details>
+</div>
+
+<script>
+'use strict';
+/* ---------- Tabelas de referência do protótipo (valores ilustrativos, não oficiais) ---------- */
+const PR = 0.78, MODULO_WP = 550, FATOR_CO2 = 0.06, VIDA_UTIL = 25, TIMEOUT_MS = 5000;
+const VIGENCIA = 'tabela ilustrativa do protótipo, referência nov/2026';
+const CUSTO_PONTOS = [[1, 7000], [3, 5200], [5, 4600], [10, 3900], [20, 3300]];
+const TARIFA_UF = { AC:.98, AL:.95, AM:1.02, AP:.88, BA:.92, CE:.89, DF:.82, ES:.85, GO:.86, MA:.90, MG:.94, MS:1.00, MT:.90, PA:1.10, PB:.85, PE:.88, PI:.96, PR:.82, RJ:1.05, RN:.84, RO:.90, RR:.85, RS:.86, SC:.75, SE:.80, SP:.84, TO:.97 };
+const UF_NOME = { AC:'Acre', AL:'Alagoas', AM:'Amazonas', AP:'Amapá', BA:'Bahia', CE:'Ceará', DF:'Distrito Federal', ES:'Espírito Santo', GO:'Goiás', MA:'Maranhão', MG:'Minas Gerais', MS:'Mato Grosso do Sul', MT:'Mato Grosso', PA:'Pará', PB:'Paraíba', PE:'Pernambuco', PI:'Piauí', PR:'Paraná', RJ:'Rio de Janeiro', RN:'Rio Grande do Norte', RO:'Rondônia', RR:'Roraima', RS:'Rio Grande do Sul', SC:'Santa Catarina', SE:'Sergipe', SP:'São Paulo', TO:'Tocantins' };
+const DISTRIBUIDORAS = {
+  AC:[['Energisa Acre',.98]], AL:[['Equatorial Alagoas',.95]], AM:[['Amazonas Energia',1.02]], AP:[['CEA Equatorial',.88]],
+  BA:[['Neoenergia Coelba',.92]], CE:[['Enel Ceará',.89]], DF:[['Neoenergia Brasília',.82]], ES:[['EDP Espírito Santo',.85]],
+  GO:[['Equatorial Goiás',.86]], MA:[['Equatorial Maranhão',.90]], MG:[['Cemig',.94]], MS:[['Energisa Mato Grosso do Sul',1.00]],
+  MT:[['Energisa Mato Grosso',.90]], PA:[['Equatorial Pará',1.10]], PB:[['Energisa Paraíba',.85]], PE:[['Neoenergia Pernambuco',.88]],
+  PI:[['Equatorial Piauí',.96]], PR:[['Copel',.82]], RJ:[['Light',1.08],['Enel Rio',1.03]], RN:[['Neoenergia Cosern',.84]],
+  RO:[['Energisa Rondônia',.90]], RR:[['Roraima Energia',.85]], RS:[['RGE',.85],['CEEE Equatorial',.88]], SC:[['Celesc',.75]],
+  SE:[['Energisa Sergipe',.80]], SP:[['Enel São Paulo',.84],['CPFL Paulista',.81],['Neoenergia Elektro',.87],['EDP São Paulo',.83]], TO:[['Energisa Tocantins',.97]]
+};
+/* Respostas reais salvas para apresentar sem internet (Cuiabá usa o valor de referência das histórias). */
+const AMOSTRAS = [
+  { cep:'78060900', logradouro:'Avenida Fernando Correa da Costa', bairro:'UFMT', cidade:'Cuiabá', uf:'MT', lat:-15.6206, lon:-56.0659, irr:5.5, fonte:'Valor de referência das histórias de usuário' },
+  { cep:'01310100', logradouro:'Avenida Paulista', bairro:'Bela Vista', cidade:'São Paulo', uf:'SP', lat:-23.5569, lon:-46.6614, irr:4.5288, fonte:'NASA POWER (consulta salva)' },
+  { cep:'90010000', logradouro:'Rua Siqueira Campos', bairro:'Centro Histórico', cidade:'Porto Alegre', uf:'RS', lat:-30.0280, lon:-51.2294, irr:4.5607, fonte:'NASA POWER (consulta salva)' }
+];
+const MSG = {
+  cep: 'CEP inválido ou não encontrado',
+  geo: 'Não foi possível localizar o endereço no momento. Tente novamente',
+  met: 'Não foi possível obter os dados de irradiação. Tente novamente',
+  consumo: 'Informe um consumo maior que zero'
+};
+
+/* ---------- Regras de negócio (funções puras) ---------- */
+function custoUnitario(kwp) {
+  const p = CUSTO_PONTOS;
+  if (kwp <= p[0][0]) return p[0][1];
+  for (let i = 1; i < p.length; i++) if (kwp <= p[i][0]) {
+    const t = (kwp - p[i-1][0]) / (p[i][0] - p[i-1][0]);
+    return p[i-1][1] + t * (p[i][1] - p[i-1][1]);
+  }
+  return p[p.length - 1][1];
+}
+function calcular({ consumo, irradiacao, tarifa, taxaMinima }) {
+  const kwp = consumo / (irradiacao * 30 * PR);
+  const modulos = Math.ceil(kwp * 1000 / MODULO_WP - 1e-9);
+  const geracaoAnual = kwp * irradiacao * 30 * PR * 12;
+  const unit = custoUnitario(kwp);
+  const custo = kwp * unit;
+  const contaAntes = consumo * tarifa;
+  const contaDepois = Math.min(consumo, taxaMinima) * tarifa;
+  const economia = contaAntes - contaDepois;
+  const economiaAnual = economia * 12;
+  return { kwp, modulos, geracaoAnual, unit, custo, contaAntes, contaDepois, economia, economiaAnual,
+    payback: economiaAnual > 0 ? custo / economiaAnual : null, co2: geracaoAnual * FATOR_CO2 };
+}
+function veredito(payback) {
+  if (payback === null) return { cls:'bad', icon:'✕', label:'Não compensa' };
+  if (payback <= 8) return { cls:'good', icon:'✓', label:'Vale a pena' };
+  if (payback <= 15) return { cls:'warn', icon:'!', label:'Avalie com calma' };
+  return { cls:'bad', icon:'!', label:'Retorno longo' };
+}
+
+/* ---------- Formatação ---------- */
+const $ = id => document.getElementById(id);
+const fmt = (n, d = 0) => n.toLocaleString('pt-BR', { minimumFractionDigits: d, maximumFractionDigits: d });
+const brl = (n, d = 2) => (n < 0 ? '-' : '') + 'R$ ' + fmt(Math.abs(n), d);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
+const semAcento = s => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+const anos = n => fmt(n, 1) + (n === 1 ? ' ano' : ' anos');
+
+/* ---------- Serviços externos ---------- */
+const S = { step: 1, manual: false, local: null, confirmado: false, ultimo: null };
+const offline = () => $('modo').value === 'offline';
+
+async function getJSON(url) {
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), TIMEOUT_MS);
+  try {
+    const r = await fetch(url, { signal: ctl.signal });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return await r.json();
+  } finally { clearTimeout(t); }
+}
+async function buscarCep(cep) { // retorna endereço, null (não existe) ou lança (serviço fora)
+  if (offline()) return AMOSTRAS.find(a => a.cep === cep) || null;
+  const d = await getJSON(`https://viacep.com.br/ws/${cep}/json/`);
+  if (d.erro) return null;
+  return { cep, logradouro: d.logradouro, bairro: d.bairro, cidade: d.localidade, uf: d.uf };
+}
+async function geocodificar(end) {
+  if ($('failGeo').checked) throw new Error('falha simulada');
+  if (offline()) {
+    const a = AMOSTRAS.find(x => semAcento(x.cidade) === semAcento(end.cidade) && x.uf === end.uf);
+    if (!a) throw new Error('sem amostra');
+    return { lat: a.lat, lon: a.lon, aproximado: false };
+  }
+  const base = 'https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=br';
+  const uf = encodeURIComponent(UF_NOME[end.uf] || end.uf), cid = encodeURIComponent(end.cidade);
+  if (end.logradouro) {
+    const r = await getJSON(`${base}&street=${encodeURIComponent(end.logradouro)}&city=${cid}&state=${uf}`);
+    if (r[0]) return { lat: +r[0].lat, lon: +r[0].lon, aproximado: false };
+  }
+  const r = await getJSON(`${base}&city=${cid}&state=${uf}`);
+  if (r[0]) return { lat: +r[0].lat, lon: +r[0].lon, aproximado: true };
+  return null;
+}
+async function irradiacao(local) {
+  if ($('failMet').checked) throw new Error('falha simulada');
+  const t0 = performance.now();
+  if (offline()) {
+    const a = AMOSTRAS.find(x => semAcento(x.cidade) === semAcento(local.cidade) && x.uf === local.uf);
+    if (!a) throw new Error('sem amostra');
+    return { valor: a.irr, fonte: a.fonte, ms: null };
+  }
+  const d = await getJSON(`https://power.larc.nasa.gov/api/temporal/climatology/point?parameters=ALLSKY_SFC_SW_DWN&community=RE&longitude=${local.lon.toFixed(4)}&latitude=${local.lat.toFixed(4)}&format=JSON`);
+  const valor = d?.properties?.parameter?.ALLSKY_SFC_SW_DWN?.ANN;
+  if (!(valor > 0)) throw new Error('resposta sem dados');
+  return { valor, fonte: 'NASA POWER, média climatológica de longo prazo', ms: performance.now() - t0 };
+}
+
+/* ---------- Navegação ---------- */
+function irPara(n) {
+  S.step = n;
+  [1, 2, 3].forEach(i => { $('step' + i).hidden = i !== n; });
+  document.querySelectorAll('.path li').forEach(li => {
+    if (+li.dataset.s === n) li.setAttribute('aria-current', 'step'); else li.removeAttribute('aria-current');
+  });
+  const p = { 1: [100, 70], 2: [300, 20], 3: [500, 70] }[n];
+  $('sun').style.transform = `translate(${p[0]}px, ${p[1]}px)`;
+  $('sky').dataset.step = n;
+  window.scrollTo?.(0, 0);
+  $('step' + n).querySelector('h1').focus({ preventScroll: true });
+}
+function erro(el, texto) { el.textContent = texto || ''; el.hidden = !texto; }
+
+/* ---------- Etapa 1 ---------- */
+function setManual(on) {
+  S.manual = on;
+  $('cepBox').hidden = on; $('manualBox').hidden = !on;
+  $('toggleManual').textContent = on ? 'Usar CEP' : 'Não sei o CEP';
+  esconderConfirmacao(); erro($('err1'));
+  (on ? $('logradouro') : $('cep')).focus();
+}
+function esconderConfirmacao() { S.local = null; S.confirmado = false; $('confirmBox').hidden = true; $('go1').textContent = 'Continuar'; }
+function textoEndereco(e) { return [e.logradouro, e.bairro, `${e.cidade} - ${e.uf}`].filter(Boolean).join(', ') + (e.cep ? ` · CEP ${e.cep.replace(/(\d{5})(\d{3})/, '$1-$2')}` : ''); }
+
+async function enviarEtapa1(ev) {
+  ev.preventDefault();
+  erro($('err1'));
+  $('cep').removeAttribute('aria-invalid');
+  const btn = $('go1'); btn.disabled = true;
+  try {
+    if (S.manual) {
+      const end = { logradouro: $('logradouro').value.trim(), cidade: $('cidade').value.trim(), uf: $('uf').value };
+      if (!end.logradouro || !end.cidade || !end.uf) { erro($('err1'), 'Preencha logradouro, cidade e estado.'); return; }
+      await localizar(end);
+    } else if (S.local) {
+      await localizar(S.local);
+    } else {
+      const cep = $('cep').value.replace(/\D/g, '');
+      const invalido = () => { erro($('err1'), MSG.cep + '. Confira os números ou preencha logradouro, cidade e estado.'); $('cep').setAttribute('aria-invalid', 'true'); $('toggleManual').textContent = 'Preencher logradouro, cidade e estado'; };
+      if (cep.length !== 8 || /^0+$/.test(cep)) { invalido(); return; }
+      let end;
+      btn.textContent = 'Buscando CEP…';
+      try { end = await buscarCep(cep); }
+      catch { erro($('err1'), 'Não foi possível consultar o CEP agora. Tente novamente ou preencha logradouro, cidade e estado.'); btn.textContent = 'Continuar'; return; }
+      btn.textContent = 'Continuar';
+      if (!end) { invalido(); return; }
+      S.local = end;
+      $('confirmAddr').textContent = textoEndereco(end);
+      $('confirmBox').hidden = false;
+      btn.textContent = 'Confirmar endereço';
+    }
+  } finally { btn.disabled = false; }
+}
+async function localizar(end) {
+  const btn = $('go1'), txt = btn.textContent;
+  btn.textContent = 'Localizando…';
+  let g;
+  try { g = await geocodificar(end); }
+  catch { erro($('err1'), MSG.geo); btn.textContent = txt; return; }
+  btn.textContent = txt;
+  if (!g) { erro($('err1'), 'Não encontramos esse endereço. Confira o logradouro, a cidade e o estado.'); return; }
+  S.local = { ...end, ...g };
+  $('addrShort').textContent = `${S.local.logradouro ? S.local.logradouro + ', ' : ''}${S.local.cidade} - ${S.local.uf}`;
+  $('coords').textContent = `(${fmt(g.lat, 4)}, ${fmt(g.lon, 4)})`;
+  $('approx').textContent = g.aproximado ? 'Localização aproximada pelo centro da cidade.' : '';
+  preencherDistribuidoras(S.local.uf);
+  irPara(2);
+}
+
+/* ---------- Etapa 2 ---------- */
+function preencherDistribuidoras(uf) {
+  const sel = $('dist');
+  sel.innerHTML = `<option value="">Não sei, identificar pela região (${esc(uf)})</option>` +
+    (DISTRIBUIDORAS[uf] || []).map(([n, t]) => `<option value="${t}" data-nome="${esc(n)}">${esc(n)}</option>`).join('');
+}
+async function enviarEtapa2(ev) {
+  ev.preventDefault();
+  erro($('err2'));
+  const inp = $('consumo');
+  inp.removeAttribute('aria-invalid');
+  const consumo = parseFloat(inp.value);
+  if (!(consumo > 0)) { erro($('err2'), MSG.consumo); inp.setAttribute('aria-invalid', 'true'); inp.focus(); return; }
+  const btn = $('go2'); btn.disabled = true;
+  $('load2').hidden = false;
+  $('load2').textContent = offline() ? 'Lendo a irradiação solar salva…' : 'Consultando a irradiação solar na NASA POWER…';
+  let irr;
+  try { irr = await irradiacao(S.local); }
+  catch { erro($('err2'), MSG.met); return; }
+  finally { btn.disabled = false; $('load2').hidden = true; }
+  const op = $('dist').selectedOptions[0];
+  const informou = !!$('dist').value;
+  const tarifa = informou ? +$('dist').value : (TARIFA_UF[S.local.uf] ?? .90);
+  const taxaMinima = +document.querySelector('input[name=padrao]:checked').value;
+  const r = calcular({ consumo, irradiacao: irr.valor, tarifa, taxaMinima });
+  S.ultimo = { r, consumo, irr, tarifa, taxaMinima, origemTarifa: informou ? op.dataset.nome : `referência do estado (${S.local.uf})` };
+  mostrarResultado();
+}
+
+/* ---------- Resultado ---------- */
+function mostrarResultado() {
+  const { r, consumo, irr, tarifa, taxaMinima, origemTarifa } = S.ultimo;
+  const v = veredito(r.payback);
+  $('pill').className = 'pill ' + v.cls;
+  $('pill').textContent = `${v.icon} ${v.label}`;
+  $('headline').textContent = r.payback === null
+    ? 'Com esse consumo, a energia solar não reduz sua conta'
+    : `O investimento se paga em cerca de ${anos(r.payback)}`;
+  $('sub').textContent = r.payback === null
+    ? `Seu consumo de ${fmt(consumo)} kWh não passa da taxa mínima de ${taxaMinima} kWh que a distribuidora cobra de qualquer forma.`
+    : `Você economiza ${brl(r.economia)} por mês em um sistema de ${fmt(r.kwp, 2)} kWp, com custo estimado de ${brl(r.custo, 0)}.`;
+
+  $('figures').innerHTML = [
+    ['Economia mensal', brl(r.economia), 'na conta de luz'],
+    ['Payback simples', r.payback === null ? 'Sem retorno' : anos(r.payback), `vida útil de ${VIDA_UTIL} anos`],
+    ['Custo estimado', brl(r.custo, 0), `${brl(r.unit, 0)}/kWp`],
+    ['Potência de pico', fmt(r.kwp, 2) + ' kWp', `${r.modulos} ${r.modulos === 1 ? 'módulo' : 'módulos'} de ${MODULO_WP} Wp`]
+  ].map(([a, b, c]) => `<div class="fig"><small>${a}</small><strong>${b}</strong><span>${esc(c)}</span></div>`).join('');
+
+  const pctD = r.contaAntes ? r.contaDepois / r.contaAntes * 100 : 0;
+  $('bill').innerHTML = `
+    <div class="billrow"><div class="billhead"><span>Antes da instalação</span><b>${brl(r.contaAntes)}</b></div>
+      <div class="track"><i style="width:100%;background:var(--neg)"></i></div></div>
+    <div class="billrow"><div class="billhead"><span>Depois da instalação</span><b>${brl(r.contaDepois)}</b></div>
+      <div class="track"><i style="width:${pctD}%;background:var(--pos)"></i></div></div>
+    <div class="dash"><span>Economia por mês</span><b>${brl(r.economia)}</b></div>
+    <p class="hint">A conta não chega a zero. Você continua pagando a taxa mínima de disponibilidade de ${taxaMinima} kWh do padrão ${{30:'monofásico',50:'bifásico',100:'trifásico'}[taxaMinima]}.</p>`;
+
+  $('sysText').textContent = `${r.modulos} ${r.modulos === 1 ? 'módulo' : 'módulos'} de ${MODULO_WP} Wp atendem seu consumo de ${fmt(consumo)} kWh por mês, gerando cerca de ${fmt(r.geracaoAnual)} kWh por ano.`;
+  const mostrar = Math.min(r.modulos, 60);
+  $('modules').innerHTML = '<span class="module"></span>'.repeat(mostrar) + (r.modulos > mostrar ? `<span class="hint">+${r.modulos - mostrar}</span>` : '');
+  $('co2').textContent = `${fmt(r.co2)} kg`;
+
+  $('cashSub').textContent = r.payback === null
+    ? 'Sem economia mensal, o investimento não é recuperado.'
+    : r.payback > VIDA_UTIL
+      ? `O retorno passaria da vida útil de ${VIDA_UTIL} anos dos módulos.`
+      : `Começa em -${brl(r.custo, 0)} e cresce ${brl(r.economiaAnual, 0)} por ano, sem reajuste de tarifa.`;
+  desenharFluxo();
+  const linhas = fluxo(r);
+  $('cashTable').innerHTML = '<thead><tr><th>Ano</th><th class="r">Saldo acumulado</th></tr></thead><tbody>' +
+    linhas.map(l => `<tr><td>${l.ano}</td><td class="r">${brl(l.saldo, 0)}</td></tr>`).join('') + '</tbody>';
+
+  const dados = [
+    ['Fator de desempenho', `${fmt(PR * 100)}% (22% de perdas técnicas)`],
+    ['Irradiação solar', `${fmt(irr.valor, 2)} kWh/m²/dia`],
+    ['Fonte meteorológica', irr.fonte + (irr.ms ? `, resposta em ${fmt(irr.ms / 1000, 1)} s` : '')],
+    ['Tarifa aplicada', `${brl(tarifa)}/kWh, ${origemTarifa}`],
+    ['Vigência da tarifa', VIGENCIA],
+    ['Custo de instalação', `Calculado sobre ${fmt(r.kwp, 2)} kWp, com valor por kWp que cai conforme o porte (tabela ilustrativa)`],
+    ['Fator de emissão', `${fmt(FATOR_CO2, 2)} kgCO₂/kWh`],
+    ['Localização', `${fmt(S.local.lat, 4)}, ${fmt(S.local.lon, 4)}${S.local.aproximado ? ' (centro da cidade)' : ''}`],
+    ['Classificação', 'Até 8 anos: vale a pena. Até 15 anos: avalie com calma. Acima disso: retorno longo.']
+  ];
+  $('premissas').innerHTML = dados.map(([a, b]) => `<dt>${a}</dt><dd>${esc(b)}</dd>`).join('');
+  irPara(3);
+  desenharFluxo();
+}
+function fluxo(r) {
+  const fim = r.payback === null || r.payback > VIDA_UTIL - 3 ? VIDA_UTIL : Math.max(10, Math.ceil(r.payback) + 3);
+  return Array.from({ length: fim + 1 }, (_, ano) => ({ ano, saldo: -r.custo + r.economiaAnual * ano }));
+}
+function escalaBonita(min, max) {
+  const bruto = (max - min) / 4 || 1, mag = 10 ** Math.floor(Math.log10(bruto));
+  const passo = [1, 2, 2.5, 5, 10].map(m => m * mag).find(s => s >= bruto);
+  const t = [];
+  for (let v = Math.floor(min / passo) * passo; v <= Math.ceil(max / passo) * passo + 1e-6; v += passo) t.push(v);
+  return t;
+}
+function desenharFluxo() {
+  if (!S.ultimo || $('step3').hidden) return;
+  const box = $('chart'), { r } = S.ultimo, dados = fluxo(r);
+  const W = Math.max(280, box.clientWidth || 600), H = W < 480 ? 230 : 280;
+  const M = { t: 22, r: 8, b: 26, l: W < 480 ? 62 : 70 };
+  const ticks = escalaBonita(Math.min(...dados.map(d => d.saldo), 0), Math.max(...dados.map(d => d.saldo), 0));
+  const y0 = ticks[0], y1 = ticks[ticks.length - 1];
+  const y = v => M.t + (y1 - v) / (y1 - y0) * (H - M.t - M.b);
+  const banda = (W - M.l - M.r) / dados.length;
+  const larg = Math.max(3, Math.min(banda - 2, 26));
+  const rotulo = v => v === 0 ? 'R$ 0' : `${v < 0 ? '-' : ''}${fmt(Math.abs(v) / 1000, Math.abs(v) % 1000 ? 1 : 0)} mil`;
+  const passoX = dados.length > 16 ? 5 : dados.length > 11 && W < 480 ? 3 : dados.length > 8 && W < 480 ? 2 : 1;
+  let s = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="Saldo acumulado por ano. A tabela abaixo traz os mesmos valores.">`;
+  ticks.forEach(t => {
+    s += `<line x1="${M.l}" x2="${W - M.r}" y1="${y(t)}" y2="${y(t)}" stroke="var(--line)" stroke-width="${t === 0 ? 1.5 : 1}" ${t === 0 ? '' : 'stroke-dasharray="2 4"'}/>`;
+    s += `<text x="${M.l - 8}" y="${y(t) + 4}" text-anchor="end" fill="var(--muted)" font-size="12" font-family="var(--mono)">${rotulo(t)}</text>`;
+  });
+  dados.forEach((d, i) => {
+    const cx = M.l + banda * (i + .5), x = cx - larg / 2, yv = y(d.saldo), yz = y(0), h = Math.abs(yv - yz), rad = Math.min(4, h, larg / 2);
+    if (h > .5) {
+      const path = d.saldo >= 0
+        ? `M${x} ${yz}V${yv + rad}Q${x} ${yv} ${x + rad} ${yv}H${x + larg - rad}Q${x + larg} ${yv} ${x + larg} ${yv + rad}V${yz}Z`
+        : `M${x} ${yz}V${yv - rad}Q${x} ${yv} ${x + rad} ${yv}H${x + larg - rad}Q${x + larg} ${yv} ${x + larg} ${yv - rad}V${yz}Z`;
+      s += `<path d="${path}" fill="${d.saldo >= 0 ? 'var(--pos)' : 'var(--neg)'}"/>`;
+    }
+    if (d.ano % passoX === 0) s += `<text x="${cx}" y="${H - 8}" text-anchor="middle" fill="var(--muted)" font-size="12" font-family="var(--mono)">${d.ano}</text>`;
+    s += `<rect class="hit" data-i="${i}" x="${M.l + banda * i}" y="${M.t}" width="${banda}" height="${H - M.t - M.b}" fill="transparent"/>`;
+  });
+  if (r.payback !== null && r.payback <= dados[dados.length - 1].ano) {
+    /* O rótulo fica logo abaixo da linha zero: à direita do retorno essa faixa está sempre livre de barras. */
+    const anoP = Math.ceil(r.payback), cx = M.l + banda * (anoP + .5), noFim = cx > W - 110;
+    s += `<text x="${noFim ? cx + larg / 2 : cx - larg / 2}" y="${y(0) + 18}" text-anchor="${noFim ? 'end' : 'start'}" fill="var(--fg)" font-size="13" font-weight="600">Pago no ano ${anoP}</text>`;
+  }
+  box.innerHTML = s + '</svg>';
+  const tip = $('tip');
+  box.querySelectorAll('.hit').forEach(el => {
+    const mostrar = () => {
+      const d = dados[+el.dataset.i], bx = +el.getAttribute('x') + banda / 2;
+      tip.innerHTML = `Ano ${d.ano}<br><b>${brl(d.saldo, 0)}</b>`;
+      tip.hidden = false;
+      const k = box.clientWidth / W;
+      tip.style.left = Math.max(0, Math.min(bx * k - tip.offsetWidth / 2, box.clientWidth - tip.offsetWidth)) + 'px';
+      tip.style.top = '0px';
+    };
+    el.addEventListener('pointerenter', mostrar);
+    el.addEventListener('pointerleave', () => { tip.hidden = true; });
+  });
+}
+
+/* ---------- Ligações ---------- */
+function iniciar() {
+  const rays = document.querySelector('.rays');
+  for (let a = 0; a < 8; a++) {
+    const t = a * Math.PI / 4, c = Math.cos(t), n = Math.sin(t);
+    rays.insertAdjacentHTML('beforeend', `<line class="ray" x1="${15 * c}" y1="${15 * n}" x2="${20 * c}" y2="${20 * n}"/>`);
+  }
+  $('uf').innerHTML = '<option value="">UF</option>' + Object.keys(UF_NOME).sort().map(u => `<option>${u}</option>`).join('');
+  $('cep').addEventListener('input', e => {
+    const d = e.target.value.replace(/\D/g, '').slice(0, 8);
+    e.target.value = d.length > 5 ? d.slice(0, 5) + '-' + d.slice(5) : d;
+    esconderConfirmacao();
+    erro($('err1'));
+    e.target.removeAttribute('aria-invalid');
+    if (!S.manual) $('toggleManual').textContent = 'Não sei o CEP';
+  });
+  ['logradouro', 'cidade', 'uf'].forEach(id => $(id).addEventListener('input', () => erro($('err1'))));
+  document.querySelectorAll('.chip[data-cep]').forEach(b => b.addEventListener('click', () => {
+    $('cep').value = b.dataset.cep; $('cep').dispatchEvent(new Event('input')); $('cep').focus();
+  }));
+  $('exManual').addEventListener('click', () => { $('logradouro').value = 'Avenida Fernando Corrêa da Costa'; $('cidade').value = 'Cuiabá'; $('uf').value = 'MT'; erro($('err1')); });
+  $('toggleManual').addEventListener('click', () => {
+    if (S.manual) return setManual(false);
+    setManual(true);
+  });
+  $('f1').addEventListener('submit', enviarEtapa1);
+  $('f2').addEventListener('submit', enviarEtapa2);
+  $('consumo').addEventListener('input', () => { erro($('err2')); $('consumo').removeAttribute('aria-invalid'); });
+  $('back2').addEventListener('click', () => { erro($('err2')); irPara(1); });
+  $('adjust').addEventListener('click', () => { irPara(2); $('consumo').focus(); $('consumo').select(); });
+  $('restart').addEventListener('click', () => {
+    $('f1').reset(); $('f2').reset(); S.ultimo = null; erro($('err2'));
+    setManual(false); irPara(1);
+  });
+  new ResizeObserver(() => desenharFluxo()).observe($('chart'));
+  irPara(1);
+  verificarRede();
+}
+/* Se o ambiente bloquear consultas externas, avisa e passa a usar os dados salvos. */
+async function verificarRede() {
+  try { await getJSON('https://viacep.com.br/ws/78060900/json/'); }
+  catch {
+    $('modo').value = 'offline';
+    const b = $('banner');
+    b.textContent = 'Sem acesso às APIs externas neste ambiente. O protótipo está usando dados de exemplo salvos: use os CEPs de exemplo. Para consultas reais, abra o arquivo index.html no navegador.';
+    b.hidden = false;
+  }
+}
+window.SolarCheck = { calcular, custoUnitario, veredito };
+iniciar();
+</script>
+</body>
+</html>
